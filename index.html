@@ -81,14 +81,14 @@
 // ║  ① 活動設定區：已依海報內容填入，請記得填寫下方 OWNER 編號     ║
 // ╚══════════════════════════════════════════════════════════════╝
 // 網頁負責人：請填寫您的學號，或 6 碼英數隨機編號（例如 A7K3Q9）
-const OWNER = "113022029";
+const OWNER = "請填學號或6碼隨機編號";
 
 const EVENT = {
   title: "115-1 大二-大四 資訊能力補考",
   subtitle: "未通過資訊能力畢業門檻者請依規定報名參加（二個場次，請擇一場次參加）",
   organizer: "主辦單位：資訊電機學院 ／ 協辦單位：深耕計畫辦公室",
   date: "115年11月18日（三）",
-  time: "【一】15:10-16:00 ｜ 【二】16:10-17:00",
+  time: "【一】15:10-16:00\n【二】16:10-17:00",
   start: "2026-11-18T15:10", // 台灣時間（供加入行事曆使用）
   end:   "2026-11-18T17:00",
   place: "M001 教室",
@@ -104,7 +104,7 @@ const EVENT = {
   ],
   sourceName: "亞洲大學資訊電機學院 115-1 資訊能力補考公告海報",
   sourceUrl: "https://webap.asia.edu.tw/cfd2020/#/login",
-  capacity: 100,                             // 名額（與 Code.gs 的 CAPACITY 一致）
+  capacity: 100,                             // 每個場次名額（與 Code.gs 的 CAPACITY_PER_SESSION 一致）
   capacityNote: "",
   optionLabel: "報名場次（請擇一參加）",
   options: ["【一】15:10-16:00", "【二】16:10-17:00"], // 與 Code.gs 的 IDENTITIES 一致
@@ -136,7 +136,10 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyxZvjsNeqmkXNN3JpUR
       <div class="card info-card h-100 p-3">
         <div class="icon">📅</div>
         <h2 class="h6 mt-2 mb-1 fw-bold">考試日期與時間</h2>
-        <p class="mb-3"><span id="ev-date" class="fw-semibold text-danger"></span><br><span id="ev-time" class="small"></span></p>
+        <p class="mb-3">
+          <span id="ev-date" class="fw-semibold text-danger"></span>
+          <span id="ev-time" class="d-block small mt-1" style="white-space: pre-line;"></span>
+        </p>
         <div class="mt-auto d-flex flex-wrap gap-2">
           <a id="btn-gcal" href="#" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm">加入 Google 日曆</a>
           <button id="btn-ics" type="button" class="btn btn-outline-secondary btn-sm">下載 .ics</button>
@@ -153,9 +156,18 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyxZvjsNeqmkXNN3JpUR
     <div class="col-md-4">
       <div class="card info-card h-100 p-3">
         <div class="icon">🎟️</div>
-        <h2 class="h6 mt-2 mb-1 fw-bold">剩餘名額</h2>
-        <p class="mb-0"><span id="seats" class="seats">--</span> / <span id="capacity"></span> 位</p>
-        <p id="ev-capnote" class="small text-secondary mb-0"></p>
+        <h2 class="h6 mt-2 mb-2 fw-bold">各場次剩餘名額</h2>
+        <div class="small">
+          <div class="mb-1">
+            <span class="fw-semibold">【一】15:10-16:00：</span>
+            <span id="seats-0" class="fw-bold text-success fs-5">--</span> / <span id="cap-0"></span> 位
+          </div>
+          <div>
+            <span class="fw-semibold">【二】16:10-17:00：</span>
+            <span id="seats-1" class="fw-bold text-success fs-5">--</span> / <span id="cap-1"></span> 位
+          </div>
+        </div>
+        <p id="ev-capnote" class="small text-secondary mb-0 mt-2"></p>
       </div>
     </div>
   </section>
@@ -246,7 +258,8 @@ setText("ev-subtitle", EVENT.subtitle);
 setText("ev-date", EVENT.date);
 setText("ev-time", EVENT.time);
 setText("ev-place", EVENT.place);
-setText("capacity", EVENT.capacity);
+setText("cap-0", EVENT.capacity);
+setText("cap-1", EVENT.capacity);
 setText("ev-capnote", EVENT.capacityNote);
 setText("ev-intro", EVENT.intro);
 setText("ev-source", EVENT.sourceName);
@@ -311,28 +324,48 @@ const form = $("form"), result = $("result"), button = $("submit");
 // 試玩模式：用 localStorage 假裝成後端
 const demo = {
   list() { try { return JSON.parse(localStorage.getItem("demo-signups") || "[]"); } catch { return []; } },
-  status() { const n = this.list().length; return { ok: true, count: n, remaining: EVENT.capacity - n, capacity: EVENT.capacity }; },
+  getSessions(list) {
+    const sessions = {};
+    EVENT.options.forEach((opt) => {
+      const c = list.filter((r) => r.identity === opt).length;
+      sessions[opt] = { count: c, remaining: Math.max(EVENT.capacity - c, 0), capacity: EVENT.capacity };
+    });
+    return sessions;
+  },
+  status() {
+    return { ok: true, sessions: this.getSessions(this.list()) };
+  },
   signup(data) {
     const list = this.list();
     if (list.some((r) => r.email === data.email.toLowerCase())) {
       return { ok: false, message: "這個 Email 已經報名過了", errors: { email: "這個 Email 已經報名過了" } };
     }
+    const sessions = this.getSessions(list);
+    if (sessions[data.identity] && sessions[data.identity].remaining <= 0) {
+      return { ok: false, message: "「" + data.identity + "」場次已額滿", errors: { identity: "該場次已額滿" } };
+    }
     list.push({ ...data, email: data.email.toLowerCase(), time: new Date().toISOString() });
     try { localStorage.setItem("demo-signups", JSON.stringify(list)); } catch {}
-    return { ok: true, message: data.name + "，報名成功！（試玩模式）", remaining: EVENT.capacity - list.length };
+    return { ok: true, message: data.name + "，報名成功！（試玩模式）", sessions: this.getSessions(list) };
   },
 };
 
 async function loadSeats() {
   let info;
   try { info = SCRIPT_URL ? await (await fetch(SCRIPT_URL)).json() : demo.status(); } catch { return; }
-  if (info && info.ok) showSeats(info.remaining, info.capacity);
+  if (info && info.ok && info.sessions) showSeats(info.sessions);
 }
 
-function showSeats(remaining, capacity) {
-  setText("seats", remaining);
-  if (capacity) setText("capacity", capacity);
-  if (remaining <= 0) { button.disabled = true; button.textContent = "已額滿"; }
+function showSeats(sessions) {
+  let allFull = true;
+  EVENT.options.forEach((opt, idx) => {
+    const s = sessions[opt];
+    if (!s) return;
+    setText("seats-" + idx, s.remaining);
+    if (s.capacity) setText("cap-" + idx, s.capacity);
+    if (s.remaining > 0) allFull = false;
+  });
+  if (allFull) { button.disabled = true; button.textContent = "已全數額滿"; }
 }
 
 function showError(field, text) {
@@ -387,7 +420,7 @@ form.addEventListener("submit", async (e) => {
   if (res.ok) {
     showResult(true, "🎉 " + res.message);
     form.reset();
-    if (typeof res.remaining === "number") showSeats(res.remaining);
+    if (res.sessions) showSeats(res.sessions);
   } else {
     Object.entries(res.errors || {}).forEach(([field, text]) => showError(field, text));
     showResult(false, res.message || "報名失敗");
